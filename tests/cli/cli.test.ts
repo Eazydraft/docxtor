@@ -463,30 +463,7 @@ describe("docxtor CLI", () => {
       expect(alignReplacement("By: Alice", "By:\tAlice", "By: Bob")).toBe("By:\tBob");
       expect(alignReplacement("Seller's address", "Seller’s address", "Seller's office")).toBe("Seller’s office");
       expect(alignReplacement("By: Alice", "By: Alice", "By:  Alice")).toBe("By:  Alice");
-      // A white-space run that matched one of another length: shared words take the document's spacing
-      expect(alignReplacement("Fill in the blank", "Fill  in  the  blank", "Fill in a blank")).toBe("Fill  in  a  blank");
-      expect(alignReplacement("for 12 months", "for 12\nmonths", "for 24 months")).toBe("for 24\nmonths");
     });
-
-    it("replace --find with single spaces matches double spaces, a line break and a non-breaking space, and keeps them", async () => {
-      const spaced = join(dir, "spaced.docx");
-      await writeFile(spaced, await createBodyDocx(
-        `<w:p>${t("Fill  in  the  [ insert ]  blank.")}</w:p>` +
-        `<w:p>${t("for 12")}<w:r><w:br/></w:r>${t("months after it.")}</w:p>` +
-        `<w:p>${t("The fee is INR\u00a024,00,000 a year.")}</w:p>`,
-      ));
-      const out = join(dir, "spaced-out.docx");
-      const r = await cli("replace", spaced, "-o", out, "--author", "A",
-        "--find", "Fill in the [ insert ] blank", "--replace", "Fill in the [Name] blank",
-        "--find", "for 12 months after", "--replace", "for 24 months after",
-        "--find", "INR 24,00,000 a year", "--replace", "INR 30,00,000 a year");
-      expect(r.code).toBe(0);
-      // The document's white space is kept where the find and the replace agree
-      expect(await texts(out)).toEqual(["Fill  in  the  [Name]  blank.", "for 24\nmonths after it.", "The fee is INR\u00a030,00,000 a year."]);
-      // Only the words that differ are tracked, never the spacing around them
-      const changes = JSON.parse((await cli("revisions", out, "--json")).out) as { deleted: string; inserted: string }[];
-      expect(changes.map((c) => [c.deleted, c.inserted])).toEqual([["[ insert ]", "[Name]"], ["12", "24"], ["24,00,000", "30,00,000"]]);
-    }, 30_000);
 
     it("comment --find with a space anchors across a tab", async () => {
       const out = join(dir, "clauses-comment.docx");

@@ -81,7 +81,7 @@ Copy this checklist and tick it off for any edit:
 - [ ] 6. Report what changed, by its text, and the output file path
 ```
 
-Step 2 matters: .docx text often has curly quotes (’ “ ”), non-breaking spaces, en dashes or section signs that differ from what you would type. `replace` tries straight and curly quote variants itself, and lets any white space match any white space (a tab, a double space, a line break).
+Step 2 matters: .docx text often has curly quotes (’ “ ”), non-breaking spaces, en dashes or section signs that differ from what you would type. `replace` tries straight and curly quote variants itself, and lets a space match a tab.
 
 ## Recipes
 
