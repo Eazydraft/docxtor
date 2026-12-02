@@ -156,6 +156,15 @@ What these rules leave alone:
 
 - `add_comment` is allowed on text in a closed control: a comment changes no content. Filling a control or ticking a checkbox keeps a comment anchored on it.
 - A data-bound control may be removed whole, with the paragraph or row that holds it. Only edits to its content are refused.
+
+### Text patches and Word fields
+
+A field shows a result that Word works out again whenever it updates fields: a cross-reference's clause number (`REF`), a page number, a date, a table of contents. The result is part of the paragraph's text, so a find can reach it, but an edit there would be lost at the next update. `replace_text`, `delete_text`, `insert_text` and `replace_cell_text` are refused, with nothing written, when they would change such a result:
+
+- a replacement or a deletion that covers any of its characters;
+- an insertion inside it, or right after its last character, where the inserted run would join the result. An insertion before its first character lands outside the field.
+
+The field may begin in an earlier paragraph: every paragraph of a table of contents is refused. The text around a field stays editable, and so do two kinds of field whose result Word keeps as typed: a hyperlink's text (`HYPERLINK`) and a legacy form text field (`FORMTEXT`). To change a cross-reference, change the text it points to, or update the fields in Word.
 - `acceptAllRevisions` and `rejectAllRevisions` resolve tracked changes wherever they are, inside a locked control too: they settle edits already in the file.
 - `add_header`, `add_footer`, `remove_header` and `remove_footer` write or drop a whole header or footer part and do not look at the controls in it.
 - Deleting the only row a control wraps removes that control with it, since an empty control is not valid in a table.

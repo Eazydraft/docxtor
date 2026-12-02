@@ -107,14 +107,24 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+/** A run of white space: spaces, tabs, line breaks and non-breaking spaces. */
+const SPACE_RUN = /\s+/u;
+
+/** `s` split into runs of white space and runs of other characters, in order. */
+function spaceTokens(s: string): string[] {
+  return s.match(/\s+|\S+/gu) ?? [];
+}
+
 /**
- * Non-overlapping matches of `find` in `text`. With `looseSpace`, a space or a tab in `find` matches
- * either, so a clause typed as "17.2 For goods" finds the "17.2<tab>For goods" a Word file holds.
+ * Non-overlapping matches of `find` in `text`. With `looseSpace`, each run of white space in `find`
+ * (spaces, tabs, line breaks, non-breaking spaces) matches any run of white space in `text`. Text
+ * copied from a PDF or from the projection often spaces words differently from the Word file:
+ * "17.2 For goods" finds the "17.2<tab>For goods" the file holds, and "Fill in" finds "Fill  in".
  */
 export function matchRanges(text: string, find: string, wholeWord: boolean, looseSpace = false): { start: number; matched: string }[] {
   if (find.length === 0) return [];
   const body = looseSpace
-    ? [...find].map((ch) => (ch === " " || ch === "\t" ? "[ \\t]" : escapeRegExp(ch))).join("")
+    ? spaceTokens(find).map((t) => (SPACE_RUN.test(t) ? "\\s+" : escapeRegExp(t))).join("")
     : escapeRegExp(find);
   const src = wholeWord ? `(?<![\\p{L}\\p{N}_])${body}(?![\\p{L}\\p{N}_])` : body;
   const re = new RegExp(src, "gu");
@@ -129,18 +139,18 @@ export function matchStarts(text: string, find: string, wholeWord: boolean): num
 export interface Hit {
   para: NormalizedParagraph;
   start: number;
-  /** The text in the paragraph that matched; differs from what was typed in quotes, or in a space typed for a tab. */
+  /** The text in the paragraph that matched; differs from what was typed in its quotes or its white space. */
   matched: string;
 }
 
 /**
  * Every match of `find` in the given paragraphs. The text as typed is tried first, then its curly and
- * straight quote variants, then the same with a space and a tab treated as one character. The first
+ * straight quote variants, then the same with any white space matching any white space. The first
  * form that matches anywhere wins; each hit reports the text that actually matched.
  */
 export function findHits(paras: Located[], find: string, wholeWord: boolean): Hit[] {
   const variants = quoteVariants(find);
-  for (const loose of /[ \t]/.test(find) ? [false, true] : [false]) {
+  for (const loose of SPACE_RUN.test(find) ? [false, true] : [false]) {
     for (const variant of variants) {
       const hits = paras.flatMap(({ para }) =>
         matchRanges(para.text, variant, wholeWord, loose).map((m) => ({ para, start: m.start, matched: m.matched })));
@@ -152,11 +162,28 @@ export function findHits(paras: Located[], find: string, wholeWord: boolean): Hi
 
 /**
  * The replacement for text that matched as `matched` when `find` was typed. Where the replacement
- * repeats the start or the end of what was typed, it takes the document's own characters there, so a
- * tab typed as a space, or a curly quote typed straight, is kept and not rewritten by the edit.
+ * repeats the start or the end of what was typed, it takes the document's own characters there, so
+ * white space typed differently, or a curly quote typed straight, is kept and not rewritten by the edit.
  */
 export function alignReplacement(find: string, matched: string, replace: string): string {
-  if (find === matched || find.length !== matched.length) return replace;
+  if (find === matched) return replace;
+  if (find.length === matched.length) return alignCharacters(find, matched, replace);
+  // A white-space run matched one of a different length. Each run of `find` matched one run of the
+  // document, so both split into the same number of tokens: the tokens the replacement shares with
+  // `find` at either end are taken from the document.
+  const typed = spaceTokens(find);
+  const held = spaceTokens(matched);
+  const wanted = spaceTokens(replace);
+  if (typed.length !== held.length) return replace;
+  let pre = 0;
+  while (pre < typed.length && pre < wanted.length && typed[pre] === wanted[pre]) pre++;
+  let suf = 0;
+  while (suf < typed.length - pre && suf < wanted.length - pre && typed[typed.length - 1 - suf] === wanted[wanted.length - 1 - suf]) suf++;
+  return [...held.slice(0, pre), ...wanted.slice(pre, wanted.length - suf), ...held.slice(held.length - suf)].join("");
+}
+
+/** alignReplacement for a match of the same length as the find: aligned character by character. */
+function alignCharacters(find: string, matched: string, replace: string): string {
   const max = Math.min(find.length, replace.length);
   let pre = 0;
   while (pre < max && find[pre] === replace[pre]) pre++;
@@ -191,9 +218,8 @@ export function snippet(text: string, start: number, end: number, width = 50): s
  */
 export function minimalEdit(find: string, replace: string): { offset: number; find: string; replace: string } {
   // Whole whitespace-delimited words, so "thirty (30)" -> "sixty (60)" is marked as such, not "thirty (30" -> "sixty (60".
-  const words = (s: string): string[] => s.match(/\s+|\S+/g) ?? [];
-  const a = words(find);
-  const b = words(replace);
+  const a = spaceTokens(find);
+  const b = spaceTokens(replace);
   if (a.join("") !== find || b.join("") !== replace) return { offset: 0, find, replace };
   let pre = 0;
   while (pre < a.length && pre < b.length && a[pre] === b[pre]) pre++;

@@ -34,8 +34,9 @@ Write (tracked changes by default; -o may equal FILE to update in place)
   replace FILE -o OUT --find TEXT --replace TEXT [--find .. --replace ..]
           [--all] [--in ID] [--occurrence N] [--whole-word]
       Find text anywhere (body, tables, headers, footers, footnotes) and
-      replace it. A space in --find also matches a tab. Refuses a find that
-      matches more than once unless --all, --in or --occurrence says which.
+      replace it. White space in --find matches any white space (a tab, a
+      double space, a line break). Refuses a find that matches more than
+      once unless --all, --in or --occurrence says which.
       A find stays inside one paragraph (one id in view).
   comment FILE -o OUT --text TEXT (--find TEXT | --in ID) [--in ID]
       Add a Word comment anchored to TEXT (or to the whole paragraph ID).
