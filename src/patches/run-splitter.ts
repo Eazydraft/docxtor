@@ -18,7 +18,7 @@
 
 import type { FXPNode } from "../types.js";
 import type { ResolvedRunRange } from "../mapping/text-to-runs.js";
-import { getChildren, getTagName, sdtContentChildren } from "../xml/helpers.js";
+import { getAttr, getChildren, getTagName, sdtContentChildren } from "../xml/helpers.js";
 import {
   readRunContent,
   partitionContent,
@@ -249,4 +249,39 @@ export function splitRunsForMatch(
   }
 
   return matchedRuns;
+}
+
+/** Paragraph children that may sit between a field's markers and hold no text. */
+const MARKER_SIBLINGS = new Set(["w:bookmarkStart", "w:bookmarkEnd", "w:proofErr"]);
+
+/**
+ * Where text inserted before the first run of a field result belongs: before
+ * the field's `begin` marker, which is where Word puts text typed at the
+ * start of a field. `children` is the array that holds `run`. Returns the
+ * index of the run with the `begin` marker, or undefined when `run` is not
+ * the first run of a result whose field begins in the same array.
+ */
+export function fieldBeginBefore(children: FXPNode[], run: FXPNode): number | undefined {
+  let seenSeparate = false;
+  for (let i = children.indexOf(run) - 1; i >= 0; i--) {
+    const sibling = children[i]!;
+    const tag = getTagName(sibling);
+    if (tag !== undefined && MARKER_SIBLINGS.has(tag)) continue;
+    if (tag !== "w:r") return undefined;
+    const parts = getChildren(sibling).filter((c) => getTagName(c) !== "w:rPr");
+    const marker = parts.find((c) => getTagName(c) === "w:fldChar");
+    const kind = marker ? getAttr(marker, "w:fldCharType") : undefined;
+    if (!parts.every((c) => getTagName(c) === "w:fldChar" || getTagName(c) === "w:instrText")) return undefined;
+    if (kind === "separate") {
+      if (seenSeparate) return undefined;
+      seenSeparate = true;
+    } else if (kind === "begin") {
+      return seenSeparate ? i : undefined;
+    } else if (kind === "end") {
+      return undefined;
+    } else if (!seenSeparate) {
+      return undefined; // instruction text after the result: not the first run of a result
+    }
+  }
+  return undefined;
 }

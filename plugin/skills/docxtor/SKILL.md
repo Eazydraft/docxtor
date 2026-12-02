@@ -237,3 +237,4 @@ Cite section numbers as `view` prints them. For long documents, grep for heading
 | `"X" is not an option of the dropdown content control` | Use one of the items the message lists, spelled exactly |
 | `crosses the edge of a content control` | The find starts inside a form field and ends outside it (or crosses into a field nested in another): edit the field's text and the text around it separately |
 | `locked content control` / `bound to a custom XML part` | The field can't be edited here; tell the user |
+| `"4.2" is the result of a REF field` | The text is a field Word recalculates (a cross-reference, a page number, a table of contents): an edit would be lost. Edit only the text around it; to change a cross-reference, change what it points to or update the fields |

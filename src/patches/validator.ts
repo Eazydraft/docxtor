@@ -25,6 +25,7 @@ import {
 } from "./control-ops.js";
 import { resolveHeaderFooterContainer } from "./container-utils.js";
 import { allNotes, findNoteOfParagraph, holdsNoteMark } from "../normalizer/notes.js";
+import { FieldEditError, checkFieldResults } from "./field-ops.js";
 
 export interface ValidationResult {
   valid: boolean;
@@ -51,8 +52,12 @@ export function validatePatch(
   // refuses some edits, with a reason the caller can act on.
   try {
     checkControls(patch, doc, markers);
+    // A field result Word recalculates would lose the edit at the next update.
+    if (patch.type === "replace_text" || patch.type === "insert_text" || patch.type === "delete_text" || patch.type === "replace_cell_text") {
+      checkFieldResults(doc, findParagraphById(patch.target, doc)!, patch, markers);
+    }
   } catch (err) {
-    if (err instanceof ControlEditError) return { valid: false, error: err.message };
+    if (err instanceof ControlEditError || err instanceof FieldEditError) return { valid: false, error: err.message };
     throw err;
   }
   return result;

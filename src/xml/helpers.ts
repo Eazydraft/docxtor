@@ -271,8 +271,8 @@ export function runChildChar(child: FXPNode): string | undefined {
   return undefined;
 }
 
-/** The unescaped text of a `w:t` (or `w:delText`) element. */
-export function textElementContent(node: FXPNode, tag: "w:t" | "w:delText" = "w:t"): string {
+/** The unescaped text of a `w:t` (or `w:delText`, `w:instrText`) element. */
+export function textElementContent(node: FXPNode, tag: "w:t" | "w:delText" | "w:instrText" = "w:t"): string {
   const children = node[tag];
   let text = "";
   if (Array.isArray(children)) {

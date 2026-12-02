@@ -28,6 +28,7 @@ import {
   splitRunsForMatch,
   splitRunAtOffset,
   findRunParentChildren,
+  fieldBeginBefore,
 } from "./run-splitter.js";
 import {
   readRunContent,
@@ -645,6 +646,16 @@ function executeInsertTextDirect(
   const segments = parseFormattedText(patch.text, markers);
   const hasFormatting = segments.some((s) => s.bold || s.italic || s.strikethrough || s.underline);
 
+  // At the start of a field result, the text goes before the field, as Word puts it
+  if (insertOffset === targetRun.startOffset) {
+    const children = findRunParentChildren(paragraph.xmlRef, targetRun.xmlRef);
+    const fieldBegin = children ? fieldBeginBefore(children, targetRun.xmlRef) : undefined;
+    if (children && fieldBegin !== undefined) {
+      children.splice(fieldBegin, 0, ...createFormattedRuns(segments, findChild(targetRun.xmlRef, "w:rPr")));
+      return;
+    }
+  }
+
   if (!hasFormatting) {
     // Simple plain text insertion
     const plainText = stripFormattingMarkers(patch.text, markers);
@@ -731,7 +742,12 @@ function executeInsertTextRevision(
   const atStart = localInsertOffset === 0;
   const atEnd = localInsertOffset === targetRun.text.length;
 
-  if (atStart) {
+  // At the start of a field result, the text goes before the field, as Word puts it
+  const fieldBegin = atStart ? fieldBeginBefore(parentChildren, targetRun.xmlRef) : undefined;
+
+  if (fieldBegin !== undefined) {
+    parentChildren.splice(fieldBegin, 0, insElement);
+  } else if (atStart) {
     // Insert before the target run (no splitting needed)
     parentChildren.splice(runIndex, 0, insElement);
   } else if (atEnd) {
