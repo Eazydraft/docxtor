@@ -12,6 +12,7 @@ import {
   createTableDocx,
   createHeaderFooterDocx,
   createSplitRunDocx,
+  createBodyDocx,
 } from "../fixtures/create-docx.js";
 import type { Patch, NormalizedParagraph, NormalizedTable } from "../../src/types.js";
 
@@ -306,6 +307,29 @@ describe("table operations", () => {
 
     const table = doc.body[1] as NormalizedTable;
     expect(table.rows[1]!.cells[0]!.paragraphs[0]!.text).toBe("Updated");
+  });
+
+  it("should copy nothing of the source row's text into the new row", async () => {
+    const run = (text: string): string => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
+    const cell = (inner: string): string => `<w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>${inner}</w:tc>`;
+    const buffer = await createBodyDocx(
+      `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid><w:tr>` +
+        cell(`<w:p><w:pPr><w:jc w:val="right"/></w:pPr><w:bookmarkStart w:id="0" w:name="Q1"/>${run("Q1")}<w:bookmarkEnd w:id="0"/></w:p>`) +
+        cell(`<w:p>${run("Paid on time.")}</w:p><w:p>${run("Receipt 114 filed.")}</w:p>`) +
+        `</w:tr></w:tbl>`,
+    );
+    const doc = normalizeDocument(await readDocx(buffer));
+
+    const results = applyPatches(doc, [{ type: "add_table_row", target: "tbl0", afterRow: 0, cells: ["Q2", "Due 1 July."] }]);
+
+    expect(results[0]!.success).toBe(true);
+    const rows = (doc.body[0] as NormalizedTable).rows;
+    expect(rows[1]!.cells.map((c) => c.paragraphs.map((p) => p.text))).toEqual([["Q2"], ["Due 1 July."]]);
+    const xml = serializeXml(doc.xmlParts.document);
+    // The first paragraph's properties are kept; the bookmark is not repeated
+    expect(xml.match(/<w:jc w:val="right"\/>/g)).toHaveLength(2);
+    expect(xml.match(/w:name="Q1"/g)).toHaveLength(1);
+    expect(xml.match(/Receipt 114 filed/g)).toHaveLength(1);
   });
 
   it("should fail on cell count mismatch", async () => {

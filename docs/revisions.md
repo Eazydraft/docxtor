@@ -25,15 +25,15 @@ const results = doc.applyPatches(
 | `replace_text` | `w:del` wrapping the original runs + `w:ins` wrapping the replacement runs |
 | `insert_text` | `w:ins` wrapping the new runs |
 | `delete_text` | `w:del` wrapping the deleted runs (text preserved in XML) |
-| `append_text` | `w:ins` wrapping each new paragraph's run; markdown tables get `w:ins` in each row's `w:trPr` |
+| `append_text` | `w:ins` wrapping each new paragraph's run; markdown tables get `w:ins` in each row's `w:trPr` and around the runs of each cell |
 | `insert_paragraph` | `w:ins` wrapping the new runs **and** `w:ins` on the paragraph mark (`w:pPr/w:rPr/w:ins`) |
 | `delete_paragraph` | All runs wrapped in `w:del` (`w:delText`) plus `w:del` on the paragraph mark (`w:pPr/w:rPr/w:del`); own unaccepted insertions removed outright |
 | `add_comment` | No revision markup — comments are annotations, not changes |
 | `apply_formatting` | `w:rPrChange` inside each affected run's `w:rPr` (captures old formatting) |
 | `apply_style` (paragraph) | `w:pPrChange` inside `w:pPr` (captures old paragraph style) |
 | `apply_style` (character) | `w:rPrChange` inside each affected run's `w:rPr` |
-| `add_table` | `w:ins` element inside every row's `w:trPr` |
-| `add_table_row` | `w:ins` element inside the new row's `w:trPr` |
+| `add_table` | `w:ins` element inside every row's `w:trPr`, and `w:ins` around the runs of every cell |
+| `add_table_row` | `w:ins` element inside the new row's `w:trPr`, and `w:ins` around the runs of each of its cells |
 | `delete_table_row` | Row is kept; `w:del` element added to `w:trPr` |
 | `add_header` | `w:ins` wrapping each paragraph's runs |
 | `add_footer` | `w:ins` wrapping each paragraph's runs |

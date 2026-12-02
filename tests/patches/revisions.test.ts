@@ -20,6 +20,7 @@ import {
   createBodyDocx,
 } from "../fixtures/create-docx.js";
 import { scanMaxRevisionId, revisionTimestamp } from "../../src/patches/revision.js";
+import { Docxtor } from "../../src/index.js";
 import type {
   Patch,
   PatchOptions,
@@ -718,12 +719,59 @@ describe("table operations with revisions", () => {
     expect(table.rows.length).toBe(3);
 
     const xml = getDocXml(doc);
-    // The new row should have w:ins inside w:trPr
-    expect(xml).toContain("w:trPr");
-    // Look for w:ins inside the context of w:trPr (they appear as direct children)
-    // We verify the XML contains the revision markup
-    expect(xml).toContain("w:ins");
-    expect(xml).toContain("Test Author");
+    // The row is marked inserted, and so is the text of each of its cells:
+    // with the row mark alone, Word shows the text as text already there.
+    expect(xml).toMatch(/<w:trPr><w:ins [^>]*w:author="Test Author"[^>]*\/><\/w:trPr>/);
+    for (const text of ["New A", "New B"]) {
+      expect(xml).toMatch(new RegExp(`<w:ins [^>]*><w:r>(?:(?!</w:ins>).)*${text}`));
+    }
+  });
+
+  it("should give a row copied from a tracked row none of that row's revisions", async () => {
+    const run = (text: string): string => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
+    const cell = (text: string): string => `<w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr><w:p>${run(text)}</w:p></w:tc>`;
+    const mark = `w:id="90" w:author="Counterparty" w:date="2026-01-01T00:00:00Z"`;
+    // Row 1 was deleted by the other side, with tracked changes; its paragraph mark too
+    const deletedRow =
+      `<w:tr><w:trPr><w:del ${mark}/></w:trPr>` +
+      `<w:tc><w:tcPr/><w:p><w:pPr><w:rPr><w:del ${mark}/></w:rPr></w:pPr>${run("Q2")}</w:p></w:tc>${cell("6,00,000")}</w:tr>`;
+    const body = `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid><w:tr>${cell("Q1")}${cell("6,00,000")}</w:tr>${deletedRow}</w:tbl>`;
+    const firstCells = (doc: Docxtor): string[] =>
+      doc.getTables()[0]!.rows.map((row) => row.cells[0]!.paragraphs[0]!.text);
+
+    for (const options of [REV_OPTIONS, undefined]) {
+      const doc = await Docxtor.load(await createBodyDocx(body));
+      const results = doc.applyPatches([
+        { type: "add_table_row", target: "tbl0", afterRow: 1, cells: ["Q3", "7,50,000"] },
+      ], options);
+      expect(results[0]!.success).toBe(true);
+
+      const xml = doc.toString();
+      // Only the source row carries Counterparty's deletion; the new row is Test Author's insertion, or plain
+      expect(xml.match(/Counterparty/g)).toHaveLength(2);
+      expect(xml.match(/w:author="Test Author"/g)?.length ?? 0).toBe(options ? 3 : 0);
+
+      // Accepting the deletion removes the deleted row, never the new one
+      doc.acceptAllRevisions();
+      expect(firstCells(doc)).toEqual(["Q1", "Q3"]);
+    }
+  });
+
+  it("should mark the text of every cell of an added table with w:ins", async () => {
+    const buffer = await createSimpleDocx("Fees are set out below.");
+    const entries = await readDocx(buffer);
+    const doc = normalizeDocument(entries);
+
+    const results = applyPatches(doc, [
+      { type: "add_table", afterId: "p0", headers: ["Instalment", "Amount"], rows: [["Q1", "6,00,000"]] },
+    ], REV_OPTIONS);
+
+    expect(results[0]!.success).toBe(true);
+    const xml = getDocXml(doc);
+    expect(xml.match(/<w:trPr><w:ins /g)?.length).toBe(2);
+    for (const text of ["Instalment", "Amount", "Q1", "6,00,000"]) {
+      expect(xml).toMatch(new RegExp(`<w:ins [^>]*><w:r>(?:(?!</w:ins>).)*${text}`));
+    }
   });
 
   it("should keep deleted row in XML with w:del in w:trPr", async () => {
