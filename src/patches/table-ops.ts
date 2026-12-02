@@ -30,7 +30,7 @@ import {
 import { readControlInfo } from "../normalizer/control.js";
 import { executeReplaceText } from "./text-ops.js";
 import type { RevisionContext } from "./revision.js";
-import { createTrPrIns, createTrPrDel } from "./revision.js";
+import { createInsElement, createTrPrIns, createTrPrDel } from "./revision.js";
 
 /**
  * Execute an add_table_row patch.
@@ -73,30 +73,18 @@ export function executeAddTableRow(
   const newRowNode = cloneNode(sourceRow.xmlRef);
   unwrapControls(newRowNode);
 
-  // Replace text in each cell of the cloned row
+  // Each copied cell holds only its new text: its own properties, then one
+  // paragraph with the first paragraph's properties and a run with the text.
+  // Anything else the source cell held (more paragraphs, a nested table, links
+  // or bookmarks) would be copied text in a row the patch said is new.
   const tcNodes = findChildren(newRowNode, "w:tc");
   for (let i = 0; i < tcNodes.length; i++) {
     const tcNode = tcNodes[i]!;
-    const cellText = patch.cells[i]!;
-
-    // Find the first paragraph in the cell
-    const pNode = findChild(tcNode, "w:p");
-    if (pNode) {
-      // Clear existing runs and add new text
-      const pChildren = getChildren(pNode);
-
-      // Remove all existing w:r runs (including those wrapped in w:ins from tracked changes)
-      const toRemove = pChildren.filter(
-        (c) => "w:r" in c || "w:ins" in c || "w:del" in c,
-      );
-      for (const node of toRemove) {
-        const idx = pChildren.indexOf(node);
-        if (idx !== -1) pChildren.splice(idx, 1);
-      }
-
-      // Add a new run with the cell text
-      pChildren.push(createRun(cellText));
-    }
+    const pNode = findChild(tcNode, "w:p") ?? createElement("w:p", []);
+    const pChildren = getChildren(pNode);
+    pChildren.splice(0, pChildren.length, ...pChildren.filter((c) => "w:pPr" in c), createRun(patch.cells[i]!));
+    const tcChildren = getChildren(tcNode);
+    tcChildren.splice(0, tcChildren.length, ...tcChildren.filter((c) => "w:tcPr" in c), pNode);
   }
 
   // Insert the new row into the table XML, next to the source row in the
@@ -116,20 +104,38 @@ export function executeAddTableRow(
     source.siblings.splice(source.siblings.indexOf(source.node) + 1, 0, newRowNode);
   }
 
-  // If tracking revisions, add w:ins to the new row's w:trPr
-  if (revCtx) {
-    const rowChildren = getChildren(newRowNode);
-    let trPr = rowChildren.find((c) => "w:trPr" in c);
-    if (!trPr) {
-      // Create w:trPr and insert at the beginning
-      trPr = createElement("w:trPr", []);
-      rowChildren.unshift(trPr);
-    }
-    const trPrChildren = getChildren(trPr);
-    trPrChildren.push(createTrPrIns(revCtx));
-  }
+  if (revCtx) markRowInserted(newRowNode, revCtx);
 
   return newRowNode;
+}
+
+/**
+ * Mark a new row as a tracked insertion the way Word does: `w:ins` in the
+ * row's `w:trPr`, and every run in its cells inside `w:ins`. With the row
+ * mark alone, Word shows the row's text as text that was already there.
+ */
+export function markRowInserted(rowNode: FXPNode, revCtx: RevisionContext): void {
+  const rowChildren = getChildren(rowNode);
+  let trPr = rowChildren.find((c) => "w:trPr" in c);
+  if (!trPr) {
+    trPr = createElement("w:trPr", []);
+    rowChildren.unshift(trPr);
+  }
+  getChildren(trPr).push(createTrPrIns(revCtx));
+  for (const tcNode of findChildren(rowNode, "w:tc")) {
+    for (const pNode of findChildren(tcNode, "w:p")) wrapRunsInIns(pNode, revCtx);
+  }
+}
+
+/** Wrap each unbroken sequence of `w:r` children of a paragraph in one `w:ins`. */
+function wrapRunsInIns(pNode: FXPNode, revCtx: RevisionContext): void {
+  const children = getChildren(pNode);
+  for (let i = 0; i < children.length; i++) {
+    if (!("w:r" in children[i]!)) continue;
+    let end = i + 1;
+    while (end < children.length && "w:r" in children[end]!) end++;
+    children.splice(i, end - i, createInsElement(revCtx, children.slice(i, end)));
+  }
 }
 
 /**

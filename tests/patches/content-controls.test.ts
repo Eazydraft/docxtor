@@ -681,10 +681,8 @@ describe("locks seen through nesting, tables and rows", () => {
     );
     expect(apply(doc, { type: "add_table_row", target: "tbl0", afterRow: 0, cells: ["A", "B"] }).success).toBe(true);
     const rows = doc.findTableById("tbl0")!.rows;
-    expect(rows[1]!.cells.map((c) => c.paragraphs.map((p) => p.text))).toEqual([
-      ["A", "see kept"],
-      ["B", ""],
-    ]);
+    // The new row holds only its own text: nothing of the source cells is copied
+    expect(rows[1]!.cells.map((c) => c.paragraphs.map((p) => p.text))).toEqual([["A"], ["B"]]);
     // The source row is untouched, and no control is repeated
     expect(rows[0]!.cells.map((c) => c.paragraphs.map((p) => p.text))).toEqual([
       ["Label", "see Insert notekept"],

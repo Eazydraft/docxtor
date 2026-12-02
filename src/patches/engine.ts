@@ -41,6 +41,7 @@ import {
   executeDeleteTableRow,
   executeReplaceCellText,
   buildTableNode,
+  markRowInserted,
 } from "./table-ops.js";
 import { executeApplyFormatting } from "./format-ops.js";
 import { executeApplyStyle } from "./style-ops.js";
@@ -54,7 +55,7 @@ import {
   getChildren,
   createElement,
 } from "../xml/helpers.js";
-import { createInsElement, createTrPrIns } from "./revision.js";
+import { createInsElement } from "./revision.js";
 import {
   executeAddHeader,
   executeAddFooter,
@@ -425,25 +426,12 @@ function getNextIds(doc: NormalizedDocument): {
 // Revision tracking for new tables
 // =============================================================================
 
-/**
- * Mark all rows in a table node as inserted revisions.
- * Adds w:ins to w:trPr for each w:tr in the table.
- */
+/** Mark every row of a new table as a tracked insertion (see markRowInserted). */
 function markTableRowsAsInserted(
   tableNode: FXPNode,
   revCtx: RevisionContext,
 ): void {
-  const trNodes = findChildren(tableNode, "w:tr");
-  for (const trNode of trNodes) {
-    const rowChildren = getChildren(trNode);
-    let trPr = rowChildren.find((c) => "w:trPr" in c);
-    if (!trPr) {
-      trPr = createElement("w:trPr", []);
-      rowChildren.unshift(trPr);
-    }
-    const trPrChildren = getChildren(trPr);
-    trPrChildren.push(createTrPrIns(revCtx));
-  }
+  for (const trNode of findChildren(tableNode, "w:tr")) markRowInserted(trNode, revCtx);
 }
 
 // =============================================================================

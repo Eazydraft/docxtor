@@ -256,7 +256,7 @@ doc.applyPatches([
 // Creates: paragraph "Summary:", then a table, then paragraph "End of report."
 ```
 
-With revision tracking enabled, each appended paragraph's run is wrapped in `w:ins`, and each table row gets `w:ins` in its `w:trPr`, so all content appears as tracked insertions in Word.
+With revision tracking enabled, each appended paragraph's run is wrapped in `w:ins`, and each table row gets `w:ins` in its `w:trPr` and around the runs of its cells, so all content appears as tracked insertions in Word.
 
 ## `insert_paragraph`
 
@@ -339,7 +339,7 @@ Replace text in a table cell paragraph (same as `replace_text` but uses the cell
 
 ## `add_table_row`
 
-Add a row to a table. The new row copies the structure (cell properties, widths) of the row it is inserted after (the first row for `afterRow: -1`). Content controls in that row are not copied: the new row gets plain cells, so no control appears twice.
+Add a row to a table. The new row copies the structure (cell properties, widths) of the row it is inserted after (the first row for `afterRow: -1`). Content controls in that row are not copied: the new row gets plain cells, so no control appears twice. Each new cell holds one paragraph with the given text and the first paragraph's properties (alignment, style); the other paragraphs, tables, links and bookmarks of the copied cell are not copied.
 
 ```ts
 {
@@ -349,6 +349,8 @@ Add a row to a table. The new row copies the structure (cell properties, widths)
   cells: ["Col A", "Col B", "Col C"],
 }
 ```
+
+With revision tracking, the row gets `w:ins` in its `w:trPr`, and the runs of each cell are wrapped in `w:ins`, so Word shows the new text as inserted.
 
 ## `delete_table_row`
 
@@ -405,7 +407,7 @@ Headers are optional. If provided, they become the first row of the table. All r
 { type: "add_table", rows: [["A", "B"], ["C", "D"]] }
 ```
 
-With revision tracking, every row in the new table gets `w:ins` in its `w:trPr`.
+With revision tracking, every row in the new table gets `w:ins` in its `w:trPr`, and the runs of every cell are wrapped in `w:ins`, as Word marks a table it inserts.
 
 ## `apply_formatting`
 

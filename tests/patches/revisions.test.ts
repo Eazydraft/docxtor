@@ -718,12 +718,29 @@ describe("table operations with revisions", () => {
     expect(table.rows.length).toBe(3);
 
     const xml = getDocXml(doc);
-    // The new row should have w:ins inside w:trPr
-    expect(xml).toContain("w:trPr");
-    // Look for w:ins inside the context of w:trPr (they appear as direct children)
-    // We verify the XML contains the revision markup
-    expect(xml).toContain("w:ins");
-    expect(xml).toContain("Test Author");
+    // The row is marked inserted, and so is the text of each of its cells:
+    // with the row mark alone, Word shows the text as text already there.
+    expect(xml).toMatch(/<w:trPr><w:ins [^>]*w:author="Test Author"[^>]*\/><\/w:trPr>/);
+    for (const text of ["New A", "New B"]) {
+      expect(xml).toMatch(new RegExp(`<w:ins [^>]*><w:r>(?:(?!</w:ins>).)*${text}`));
+    }
+  });
+
+  it("should mark the text of every cell of an added table with w:ins", async () => {
+    const buffer = await createSimpleDocx("Fees are set out below.");
+    const entries = await readDocx(buffer);
+    const doc = normalizeDocument(entries);
+
+    const results = applyPatches(doc, [
+      { type: "add_table", afterId: "p0", headers: ["Instalment", "Amount"], rows: [["Q1", "6,00,000"]] },
+    ], REV_OPTIONS);
+
+    expect(results[0]!.success).toBe(true);
+    const xml = getDocXml(doc);
+    expect(xml.match(/<w:trPr><w:ins /g)?.length).toBe(2);
+    for (const text of ["Instalment", "Amount", "Q1", "6,00,000"]) {
+      expect(xml).toMatch(new RegExp(`<w:ins [^>]*><w:r>(?:(?!</w:ins>).)*${text}`));
+    }
   });
 
   it("should keep deleted row in XML with w:del in w:trPr", async () => {
