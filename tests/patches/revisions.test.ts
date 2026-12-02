@@ -20,6 +20,7 @@ import {
   createBodyDocx,
 } from "../fixtures/create-docx.js";
 import { scanMaxRevisionId, revisionTimestamp } from "../../src/patches/revision.js";
+import { Docxtor } from "../../src/index.js";
 import type {
   Patch,
   PatchOptions,
@@ -723,6 +724,36 @@ describe("table operations with revisions", () => {
     expect(xml).toMatch(/<w:trPr><w:ins [^>]*w:author="Test Author"[^>]*\/><\/w:trPr>/);
     for (const text of ["New A", "New B"]) {
       expect(xml).toMatch(new RegExp(`<w:ins [^>]*><w:r>(?:(?!</w:ins>).)*${text}`));
+    }
+  });
+
+  it("should give a row copied from a tracked row none of that row's revisions", async () => {
+    const run = (text: string): string => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
+    const cell = (text: string): string => `<w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr><w:p>${run(text)}</w:p></w:tc>`;
+    const mark = `w:id="90" w:author="Counterparty" w:date="2026-01-01T00:00:00Z"`;
+    // Row 1 was deleted by the other side, with tracked changes; its paragraph mark too
+    const deletedRow =
+      `<w:tr><w:trPr><w:del ${mark}/></w:trPr>` +
+      `<w:tc><w:tcPr/><w:p><w:pPr><w:rPr><w:del ${mark}/></w:rPr></w:pPr>${run("Q2")}</w:p></w:tc>${cell("6,00,000")}</w:tr>`;
+    const body = `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid><w:tr>${cell("Q1")}${cell("6,00,000")}</w:tr>${deletedRow}</w:tbl>`;
+    const firstCells = (doc: Docxtor): string[] =>
+      doc.getTables()[0]!.rows.map((row) => row.cells[0]!.paragraphs[0]!.text);
+
+    for (const options of [REV_OPTIONS, undefined]) {
+      const doc = await Docxtor.load(await createBodyDocx(body));
+      const results = doc.applyPatches([
+        { type: "add_table_row", target: "tbl0", afterRow: 1, cells: ["Q3", "7,50,000"] },
+      ], options);
+      expect(results[0]!.success).toBe(true);
+
+      const xml = doc.toString();
+      // Only the source row carries Counterparty's deletion; the new row is Test Author's insertion, or plain
+      expect(xml.match(/Counterparty/g)).toHaveLength(2);
+      expect(xml.match(/w:author="Test Author"/g)?.length ?? 0).toBe(options ? 3 : 0);
+
+      // Accepting the deletion removes the deleted row, never the new one
+      doc.acceptAllRevisions();
+      expect(firstCells(doc)).toEqual(["Q1", "Q3"]);
     }
   });
 

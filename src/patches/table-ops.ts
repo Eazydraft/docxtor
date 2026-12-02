@@ -87,6 +87,9 @@ export function executeAddTableRow(
     tcChildren.splice(0, tcChildren.length, ...tcChildren.filter((c) => "w:tcPr" in c), pNode);
   }
 
+  // The copy is a new row: none of the source row's tracked changes are its own.
+  dropRevisionMarks(newRowNode);
+
   // Insert the new row into the table XML, next to the source row in the
   // array that really holds it (a row can sit inside a content control).
   const rows = contentChildren(table.xmlRef).filter((c) => "w:tr" in c.node);
@@ -124,6 +127,42 @@ export function markRowInserted(rowNode: FXPNode, revCtx: RevisionContext): void
   getChildren(trPr).push(createTrPrIns(revCtx));
   for (const tcNode of findChildren(rowNode, "w:tc")) {
     for (const pNode of findChildren(tcNode, "w:p")) wrapRunsInIns(pNode, revCtx);
+  }
+}
+
+/** Tracked-change marks that sit in property elements (`w:trPr`, `w:tcPr`, `w:pPr`, `w:rPr`). */
+const PROPERTY_REVISION_MARKS = new Set([
+  "w:ins",
+  "w:del",
+  "w:moveFrom",
+  "w:moveTo",
+  "w:rPrChange",
+  "w:pPrChange",
+  "w:trPrChange",
+  "w:tcPrChange",
+  "w:tblPrExChange",
+  "w:cellIns",
+  "w:cellDel",
+  "w:cellMerge",
+]);
+
+/**
+ * Remove the tracked-change marks from every property element under `node`:
+ * the row's insertion or deletion, its cells' and its paragraph marks'. A
+ * copied row would otherwise show as inserted or deleted by the source row's
+ * author, and accepting that deletion would remove the new row.
+ */
+function dropRevisionMarks(node: FXPNode): void {
+  for (const child of getChildren(node)) {
+    const tag = getTagName(child);
+    if (tag === undefined) continue;
+    if (tag.endsWith("Pr") || tag === "w:tblPrEx") {
+      const props = getChildren(child);
+      for (let i = props.length - 1; i >= 0; i--) {
+        if (PROPERTY_REVISION_MARKS.has(getTagName(props[i]!) ?? "")) props.splice(i, 1);
+      }
+    }
+    dropRevisionMarks(child);
   }
 }
 

@@ -339,7 +339,7 @@ Replace text in a table cell paragraph (same as `replace_text` but uses the cell
 
 ## `add_table_row`
 
-Add a row to a table. The new row copies the structure (cell properties, widths) of the row it is inserted after (the first row for `afterRow: -1`). Content controls in that row are not copied: the new row gets plain cells, so no control appears twice. Each new cell holds one paragraph with the given text and the first paragraph's properties (alignment, style); the other paragraphs, tables, links and bookmarks of the copied cell are not copied.
+Add a row to a table. The new row copies the structure (cell properties, widths) of the row it is inserted after (the first row for `afterRow: -1`). Content controls in that row are not copied: the new row gets plain cells, so no control appears twice. Each new cell holds one paragraph with the given text and the first paragraph's properties (alignment, style); the other paragraphs, tables, links and bookmarks of the copied cell are not copied. Tracked changes of the copied row (its insertion or deletion, and those of its cells and paragraph marks) are not copied either: the new row is never shown as another author's change, and accepting the source row's deletion does not remove it.
 
 ```ts
 {
