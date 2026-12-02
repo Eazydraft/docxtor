@@ -59,6 +59,24 @@ describe("edits inside a recalculated field result", () => {
     }
   });
 
+  it("puts text inserted before a field that starts its paragraph before the field, tracked or not", async () => {
+    const body = p(`${field("REF PayClause \\h", "4.2")}${t(" applies.")}`);
+    for (const [patch, options] of [
+      [{ type: "insert_text", target: "p0", position: "before", anchor: "4.2", text: "Clause " }, TRACKED],
+      [{ type: "insert_text", target: "p0", position: "before", anchor: "4.2", text: "Clause " }, undefined],
+      [{ type: "insert_text", target: "p0", position: "start", text: "Clause " }, TRACKED],
+    ] as [Patch, typeof TRACKED | undefined][]) {
+      const doc = await Docxtor.load(await createBodyDocx(body));
+      const [r] = doc.applyPatches([patch], options);
+      expect(r!.success).toBe(true);
+      const xml = doc.toString().replace(/>\s+</g, "><");
+      // The new text comes before the field's begin marker; the result is still only "4.2"
+      expect(xml).toMatch(/Clause <\/w:t><\/w:r>(<\/w:ins>)?<w:r><w:fldChar w:fldCharType="begin"\/>/);
+      expect(xml).toMatch(/w:fldCharType="separate"\/><\/w:r><w:r><w:t xml:space="preserve">4\.2<\/w:t><\/w:r><w:r><w:fldChar w:fldCharType="end"/);
+      expect(doc.getParagraphs()[0]!.text).toBe("Clause 4.2 applies.");
+    }
+  });
+
   it("refuses an edit in a table of contents that spans paragraphs, through its hyperlinks", async () => {
     const body =
       p(`${begin("TOC \\o \"1-3\" \\h")}${field("HYPERLINK \\l \"_Toc1\"", "1. Definitions")}`) +

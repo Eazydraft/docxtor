@@ -25,6 +25,7 @@ import { findOccurrence, resolveRunRanges } from "../mapping/text-to-runs.js";
 import { findPartRootForId } from "../normalizer/para-id.js";
 import { stripFormattingMarkers } from "./markdown-parser.js";
 import { findInsertTargetRun, resolveInsertPoint } from "./text-ops.js";
+import { fieldBeginBefore, findRunParentChildren } from "./run-splitter.js";
 
 /** Fields whose result is the author's text, which Word keeps when it updates fields. */
 const KEPT_RESULT = /^\s*(HYPERLINK|FORMTEXT)\b/i;
@@ -108,7 +109,8 @@ function refuse(para: NormalizedParagraph, runs: Map<FXPNode, string>, at: RunMa
  * Refuse a text patch that would change a recalculated field result: a
  * replacement or deletion that covers part of one, or an insertion that would
  * land inside one (after the last character of a result, the inserted run
- * joins the result).
+ * joins the result). An insertion at the start of a result goes before the
+ * field instead, when the field begins in the same paragraph.
  */
 export function checkFieldResults(
   doc: NormalizedDocument,
@@ -124,7 +126,11 @@ export function checkFieldResults(
     const point = resolveInsertPoint(para, patch, markers);
     if (!point) return;
     const target = findInsertTargetRun(para, point.offset, point.side);
-    if (target && runs.has(target.xmlRef)) refuse(para, runs, target);
+    if (!target || !runs.has(target.xmlRef)) return;
+    // At the start of a result whose field begins in this paragraph, the text goes before the field
+    const children = point.offset === target.startOffset ? findRunParentChildren(para.xmlRef, target.xmlRef) : undefined;
+    if (children && fieldBeginBefore(children, target.xmlRef) !== undefined) return;
+    refuse(para, runs, target);
     return;
   }
   const find = stripFormattingMarkers(patch.find, markers);
