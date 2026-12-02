@@ -40,3 +40,12 @@ jobs:
 
       - name: Lint package shape
         run: pnpm lint
+
+      # The skill's bundled CLI is committed; fail if it is out of date with the
+      # source, so a stale bundle is caught here rather than at publish time.
+      # Run on one Node version only, the one publish.yml uses.
+      - name: Check that the skill bundle is current
+        if: matrix.node == 22
+        run: |
+          pnpm pack:skill
+          git diff --exit-code -- plugin/skills
