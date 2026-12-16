@@ -239,8 +239,12 @@ function processChildren(
         }
         continue;
       }
-      processChildren(getChildren(child), tag, ctx);
-      i++;
+      const inserted = getChildren(child);
+      const wasEmpty = inserted.length === 0;
+      processChildren(inserted, tag, ctx);
+      // All its text was deleted by the changes just resolved: nothing is left to accept
+      if (inserted.length === 0 && !wasEmpty) children.splice(i, 1);
+      else i++;
       continue;
     }
 

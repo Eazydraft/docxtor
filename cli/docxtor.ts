@@ -45,10 +45,10 @@ Write (tracked changes by default; -o may equal FILE to update in place)
       checks every patch and reports each one without writing.
       To fill an empty paragraph or table cell: {"type":"insert_text",
       "target":ID,"position":"start","text":TEXT} (no anchor; "end" appends).
-  accept FILE -o OUT [--ids 3,4] [--by AUTHOR] [--others reject|keep]
-  reject FILE -o OUT [--ids 3,4] [--by AUTHOR] [--others accept|keep]
-      Resolve tracked changes: all of them, or only the listed w:ids
-      (from \`revisions\`) / authors. --others decides the rest (default keep).
+  accept FILE -o OUT [--all] [--ids 3,4] [--by AUTHOR] [--others reject|keep]
+  reject FILE -o OUT [--all] [--ids 3,4] [--by AUTHOR] [--others accept|keep]
+      Resolve tracked changes: all of them (the default), or only the listed
+      w:ids (from \`revisions\`) / authors. --others decides the rest (default keep).
   metadata FILE -o OUT [--set key=value ...] [--scrub]
       Set document properties, or --scrub identifying ones (author,
       last modified by, company, manager, custom properties).
@@ -139,7 +139,7 @@ function explain(doc: Docxtor, error: string): string {
     const p = doc.findParagraphById(inPara[1]!) ?? doc.findParagraphByParaId(inPara[1]!.replace(/^para:/, ""));
     if (p) return `${error}\n       ${inPara[1]} currently reads: "${p.text.length > 300 ? `${p.text.slice(0, 300)}…` : p.text}"`;
   }
-  if (/not found/i.test(error) && !/holds no paragraph/.test(error) && /["'](p\d|tbl\d|hdr\.|ftr\.|fn\d|en\d|para:)/.test(error)) {
+  if (/not found/i.test(error) && !/holds no paragraph|is a table cell/.test(error) && /["'](p\d|tbl\d|hdr\.|ftr\.|fn\d|en\d|para:)/.test(error)) {
     return `${error}\n       (ids come from \`view FILE\`; ids are positional, so re-run view after edits that add or remove paragraphs)`;
   }
   return error;
@@ -438,7 +438,8 @@ async function cmdMetadata(argv: string[]): Promise<void> {
 }
 
 async function cmdResolve(mode: "accept" | "reject", argv: string[]): Promise<void> {
-  const { values, positionals } = parse(argv, { out: { ...STRING, short: "o" }, ids: STRING, by: { ...STRING, multiple: true }, others: STRING });
+  const { values, positionals } = parse(argv, { out: { ...STRING, short: "o" }, all: BOOL, ids: STRING, by: { ...STRING, multiple: true }, others: STRING });
+  if (values.all && (values.ids || values.by)) fail("--all resolves every tracked change; leave it out to use --ids or --by");
   const out = needOut(values.out);
   const doc = await load(positionals[0]);
   const ids = values.ids?.split(/[\s,]+/).map((s) => s.replace(/^#/, "")).filter(Boolean);
@@ -463,6 +464,10 @@ async function cmdResolve(mode: "accept" | "reject", argv: string[]): Promise<vo
 
 async function main(): Promise<void> {
   const [cmd, ...rest] = process.argv.slice(2);
+  if (rest[0] === "--help" || rest[0] === "-h") {
+    process.stdout.write(USAGE);
+    return;
+  }
   switch (cmd) {
     case "view": return cmdView(rest);
     case "revisions": return cmdRevisions(rest);

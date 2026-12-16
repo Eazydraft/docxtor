@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { Docxtor } from "../../src/index.js";
-import { createBodyDocx, createLeaseDocx, createMultiParagraphDocx, createContentControlDocx, createNotesDocx, createTwoSectionDocx } from "../fixtures/create-docx.js";
+import { createBodyDocx, createLeaseDocx, createMultiParagraphDocx, createContentControlDocx, createNotesDocx, createTableDocx, createTwoSectionDocx } from "../fixtures/create-docx.js";
 import { alignReplacement, allParagraphs, findHits, patchTargets } from "../../cli/paragraphs.js";
 
 const run = promisify(execFile);
@@ -130,6 +130,40 @@ describe("docxtor CLI", () => {
     const changes = JSON.parse((await cli("revisions", file, "--json")).out) as { kind: string; ids: string[]; deleted: string; inserted: string }[];
     expect(changes).toHaveLength(1);
     expect(changes[0]).toMatchObject({ kind: "replacement", ids: ["7", "8"], deleted: "Baa3", inserted: "Ba2" });
+  }, 30_000);
+
+  it("an edit of another author's insertion is listed and resolved apart from theirs", async () => {
+    const a = 'w:author="Them" w:date="2026-01-01T00:00:00Z"';
+    const file = join(dir, "theirs.docx");
+    const out = join(dir, "ours.docx");
+    await writeFile(file, await createBodyDocx(
+      `<w:p><w:r><w:t xml:space="preserve">Term: </w:t></w:r><w:del w:id="1" ${a}><w:r><w:delText>three</w:delText></w:r></w:del>` +
+      `<w:ins w:id="2" ${a}><w:r><w:t>one</w:t></w:r></w:ins><w:r><w:t xml:space="preserve"> years.</w:t></w:r></w:p>`));
+    await cli("replace", file, "-o", out, "--author", "Us", "--find", "one", "--replace", "two");
+
+    expect((await cli("view", out)).out).toContain("Term: {-three-}{-one-}{+two+} years.");
+    const changes = JSON.parse((await cli("revisions", out, "--json")).out) as { authors: string[]; ids: string[]; deleted: string; inserted: string; context: string }[];
+    expect(changes).toMatchObject([
+      { authors: ["Them"], ids: ["1", "2"], deleted: "three", inserted: "one", context: "Term: [-three-][+one+]two years." },
+      { authors: ["Us"], deleted: "one", inserted: "two", context: "Term: [-one-][+two+] years." },
+    ]);
+
+    const undone = join(dir, "undone.docx");
+    await cli("reject", out, "-o", undone, "--ids", changes[1]!.ids.join(","));
+    expect((await cli("view", undone)).out).toBe((await cli("view", file)).out);
+    // Accepting ours settles their insertion too: none of its words are left
+    expect((await cli("accept", out, "-o", undone, "--by", "Us")).out).toContain("; 1 change still tracked");
+    expect((await cli("view", undone)).out).toContain("Term: {-three-}two years.");
+  }, 30_000);
+
+  it("revisions leaves out words an author added and struck out again, but lists both ids", async () => {
+    const a = 'w:author="Them" w:date="2026-01-01T00:00:00Z"';
+    const del = (id: number, t: string): string => `<w:del w:id="${id}" ${a}><w:r><w:delText xml:space="preserve">${t}</w:delText></w:r></w:del>`;
+    const file = join(dir, "undone-words.docx");
+    await writeFile(file, await createBodyDocx(
+      `<w:p>${del(1, "Indium")}<w:ins w:id="2" ${a}>${del(3, "BluePeak")}</w:ins>${del(4, " Limited")}<w:ins w:id="5" ${a}><w:r><w:t>BluePeak LLP</w:t></w:r></w:ins></w:p>`));
+    const changes = JSON.parse((await cli("revisions", file, "--json")).out) as object[];
+    expect(changes).toMatchObject([{ ids: ["1", "2", "3", "4", "5"], deleted: "Indium Limited", inserted: "BluePeak LLP", context: "[-Indium Limited-][+BluePeak LLP+]" }]);
   }, 30_000);
 
   it("replace marks a pure deletion or insertion exactly", async () => {
@@ -271,6 +305,39 @@ describe("docxtor CLI", () => {
     const ok = await cli("edit", v1, "-o", out, patches);
     expect(ok.code).toBe(0);
     expect((await texts(out))[3]).toBe("2A. New clause.");
+  }, 30_000);
+
+  it("an author name with & gives a file that opens, listed and resolved by the name as typed", async () => {
+    const out = join(dir, "amp.docx");
+    await cli("replace", v1, "-o", out, "--author", "TT&A", "--find", "One year", "--replace", "Two years");
+    await cli("comment", out, "-o", out, "--author", "TT&A", "--in", "p0", "--text", "Note");
+    expect((await cli("revisions", out)).out).toContain('1 change by "TT&A"');
+    expect((await cli("comments", out)).out).toContain("by TT&A");
+    expect((await cli("reject", out, "-o", out, "--by", "TT&A")).out).toContain("0 changes still tracked");
+    expect(await texts(out)).toEqual(await texts(v1));
+  }, 30_000);
+
+  it("a patch with a missing field, or a cell id, says what to write instead", async () => {
+    const patches = join(dir, "bad.json");
+    const cells = join(dir, "cells.docx");
+    await writeFile(cells, await createTableDocx());
+    await writeFile(patches, JSON.stringify([
+      { type: "replace_cell_text", target: "tbl0.r1.c0.p0", find: "x", text: "y" },
+      { type: "replace_cell_text", target: "tbl0.r1.c0", find: "x", replace: "y" },
+    ]));
+    const { err } = await cli("edit", cells, "-o", join(dir, "never.docx"), patches);
+    expect(err).toContain(`replace_cell_text needs replace (the new text; "" deletes the words)`);
+    expect(err).toContain(`"tbl0.r1.c0" not found: that is a table cell; give a paragraph in it: tbl0.r1.c0.p0`);
+  }, 30_000);
+
+  it("takes --help after a command, and --all on accept and reject", async () => {
+    const help = await cli("edit", "--help");
+    expect([help.code, help.err]).toEqual([0, ""]);
+    expect(help.out).toContain("edit FILE -o OUT");
+
+    const out = join(dir, "all.docx");
+    expect((await cli("accept", lease, "-o", out, "--all")).out).toContain("0 changes still tracked");
+    expect((await cli("accept", lease, "-o", out, "--all", "--by", "Opposing Counsel")).err).toContain("leave it out to use --ids or --by");
   }, 30_000);
 
   it("view shows form fields, and replace on a prompt fills the control whole", async () => {

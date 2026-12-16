@@ -32,7 +32,7 @@
 { "type": "replace_text", "target": "p12", "find": "thirty (30) days", "replace": "sixty (60) days" }
 ```
 
-Keeps the formatting of the replaced text. Tracked: the old text becomes a deletion and the new text an insertion. Replacing text that is still an unaccepted insertion by the same author rewrites that insertion instead of stacking a deletion on it. For the whole document at once, the `replace` command is simpler.
+Keeps the formatting of the replaced text. Tracked: the old text becomes a deletion and the new text an insertion. Replacing text that is still an unaccepted insertion by the same author rewrites that insertion instead of stacking a deletion on it; another author's insertion stays under their name, struck out, with the new text after it. For the whole document at once, the `replace` command is simpler.
 
 ### insert_text
 

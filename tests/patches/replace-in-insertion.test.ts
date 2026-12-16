@@ -45,11 +45,10 @@ describe("replace_text at offset 0 of a run (issue #34)", () => {
     expect(doc.getParagraphs()[0]!.text).toBe(EXPECTED);
 
     const xml = doc.toString().replace(/>\s+</g, "><");
-    // No w:del: the matched text was an unaccepted insertion, so it is simply gone
-    expect(xml).not.toContain("<w:del ");
-    // Our w:ins sits before the remainder of the other author's insertion
+    // The other author's words stay theirs, struck out by us; our w:ins sits
+    // between them and the remainder of their insertion
     expect(xml).toMatch(
-      /<w:ins w:id="\d+" w:author="T"[^>]*><w:r><w:t>REVISED<\/w:t><\/w:r><\/w:ins><w:ins w:id="\d+" w:author="Other"[^>]*><w:r><w:t xml:space="preserve"> \[SUITE NUMBER\]<\/w:t><\/w:r><\/w:ins>/,
+      /<w:ins w:id="7" w:author="Other"[^>]*><w:del w:id="\d+" w:author="T"[^>]*><w:r><w:delText>Suite<\/w:delText><\/w:r><\/w:del><\/w:ins><w:ins w:id="\d+" w:author="T"[^>]*><w:r><w:t>REVISED<\/w:t><\/w:r><\/w:ins><w:ins w:id="\d+" w:author="Other"[^>]*><w:r><w:t xml:space="preserve"> \[SUITE NUMBER\]<\/w:t><\/w:r><\/w:ins>/,
     );
 
     // Revision marks in the projection reflect both authors in order
@@ -57,6 +56,7 @@ describe("replace_text at offset 0 of a run (issue #34)", () => {
     expect(revs.map((m) => [m.type, m.text, m.author])).toEqual([
       ["insert", "REVISED", "T"],
       ["insert", " [SUITE NUMBER]", "Other"],
+      ["delete", "Suite", "T"],
     ]);
 
     // Accepting everything yields the clean text; rejecting restores the other author's text
@@ -74,7 +74,7 @@ describe("replace_text at offset 0 of a run (issue #34)", () => {
     expect(doc.getParagraphs()[0]!.text).toBe("PREMISES – Suite [UNIT NUMBER] – 13,848 SF ");
     const xml = doc.toString().replace(/>\s+</g, "><");
     expect(xml).toMatch(
-      /<w:ins [^>]*w:author="Other"[^>]*><w:r><w:t xml:space="preserve">Suite <\/w:t><\/w:r><\/w:ins><w:ins [^>]*w:author="T"[^>]*><w:r><w:t>\[UNIT<\/w:t><\/w:r><\/w:ins><w:ins [^>]*w:author="Other"[^>]*><w:r><w:t xml:space="preserve"> NUMBER\]<\/w:t><\/w:r><\/w:ins>/,
+      /<w:ins [^>]*w:author="Other"[^>]*><w:r><w:t xml:space="preserve">Suite <\/w:t><\/w:r><w:del [^>]*w:author="T"[^>]*><w:r><w:delText>\[SUITE<\/w:delText><\/w:r><\/w:del><\/w:ins><w:ins [^>]*w:author="T"[^>]*><w:r><w:t>\[UNIT<\/w:t><\/w:r><\/w:ins><w:ins [^>]*w:author="Other"[^>]*><w:r><w:t xml:space="preserve"> NUMBER\]<\/w:t><\/w:r><\/w:ins>/,
     );
     // The split-off half got its own revision id
     const ids = [...xml.matchAll(/<w:ins w:id="(\d+)"/g)].map((m) => m[1]);
@@ -87,12 +87,12 @@ describe("replace_text at offset 0 of a run (issue #34)", () => {
     expect(doc.getParagraphs()[0]!.text).toBe("PREMISES – Suite [SUITE NO.] – 13,848 SF ");
   });
 
-  it("whole w:ins replaced: the other author's insertion disappears, ours takes its place", async () => {
+  it("whole w:ins replaced: the other author's insertion stays, struck out, and ours follows it", async () => {
     const doc = await Docxtor.load(await createBodyDocx(PREMISES(OTHER_INS)));
     doc.applyPatches([{ type: "replace_text", target: "p0", find: "Suite [SUITE NUMBER]", replace: "Suite 100" }], TRACKED);
     expect(doc.getParagraphs()[0]!.text).toBe("PREMISES – Suite 100 – 13,848 SF ");
-    const xml = doc.toString();
-    expect(xml).not.toContain('w:author="Other"');
+    const xml = doc.toString().replace(/>\s+</g, "><");
+    expect(xml).toMatch(/w:author="Other"[^>]*><w:del [^>]*w:author="T"[^>]*><w:r><w:delText>Suite \[SUITE NUMBER\]<\/w:delText><\/w:r><\/w:del><\/w:ins><w:ins [^>]*w:author="T"/);
   });
 
   it("run inside the same author's w:ins, tracked: replacement joins that insertion in place", async () => {
@@ -104,11 +104,12 @@ describe("replace_text at offset 0 of a run (issue #34)", () => {
     expect(xml).toMatch(/<w:ins [^>]*><w:r><w:t>REVISED<\/w:t><\/w:r><w:r><w:t xml:space="preserve"> \[SUITE NUMBER\]<\/w:t><\/w:r><\/w:ins>/);
   });
 
-  it("empty replacement inside another author's w:ins just removes the text", async () => {
+  it("empty replacement inside another author's w:ins marks the text deleted", async () => {
     const doc = await Docxtor.load(await createBodyDocx(PREMISES(OTHER_INS)));
     doc.applyPatches([{ type: "replace_text", target: "p0", find: "Suite ", replace: "" }], TRACKED);
     expect(doc.getParagraphs()[0]!.text).toBe("PREMISES – [SUITE NUMBER] – 13,848 SF ");
     expect((doc.toString().match(/<w:ins /g) ?? []).length).toBe(1);
+    expect(doc.toString()).toContain(`<w:delText xml:space="preserve">Suite </w:delText>`);
   });
 
   it("run inside a hyperlink, untracked and tracked", async () => {

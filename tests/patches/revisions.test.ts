@@ -509,10 +509,8 @@ describe("insert_text with revisions", () => {
     const para = doc.body[0] as NormalizedParagraph;
     expect(para.text).toBe("foo qux! baz");
 
-    // Both insert operations should produce separate w:ins elements
-    const xml = getDocXml(doc);
-    const insCount = (xml.match(/<w:ins /g) || []).length;
-    expect(insCount).toBeGreaterThanOrEqual(2);
+    // The second insertion is by the same author, so it joins the first one
+    expect(getDocXml(doc)).toMatch(/<w:ins [^>]*><w:r><w:t>qux<\/w:t><\/w:r><w:r><w:t>!<\/w:t><\/w:r><\/w:ins>/);
   });
 
   // Edge case 13: Empty paragraph (no runs) — anchor not found

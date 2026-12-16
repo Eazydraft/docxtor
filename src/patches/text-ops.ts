@@ -255,19 +255,10 @@ function executeReplaceTextRevision(
       ? createFormattedRuns(segments, rPrNode, carried)
       : [createRevisionRun(plainText, rPrNode, carried)];
   }
-  // Mark the matched runs deleted (or drop them, where they were an
-  // unaccepted insertion) and put the replacement where the match began.
+  // Mark the matched runs deleted (or drop them, where they were our own
+  // unaccepted insertion) and put the replacement where the match was.
   matchedRuns = splitAtNoteReferences(paragraph.xmlRef, matchedRuns);
-  const place = detachMatchedRuns(paragraph.xmlRef, matchedRuns, revCtx);
-  if (newRuns.length === 0) return;
-
-  if (place.container) {
-    // The match began inside an unaccepted insertion: the replacement must
-    // land exactly where it was, not after the surrounding w:ins.
-    insertIntoInsertion(paragraph.xmlRef, place.container, place.index, newRuns, revCtx);
-  } else {
-    place.parentChildren.splice(place.index, 0, createInsElement(revCtx, newRuns));
-  }
+  detachMatchedRuns(paragraph.xmlRef, matchedRuns, revCtx, newRuns);
 }
 
 /**
@@ -327,26 +318,15 @@ function splitAtNoteReferences(paragraphNode: FXPNode, matchedRuns: FXPNode[]): 
 }
 
 /**
- * Where the content that replaces a match should go, after the match has
- * been detached: a position in a parent's children, or, when the match
- * began inside an unaccepted insertion that still holds other runs, a
- * position inside that `w:ins` container.
- */
-interface DetachPlacement {
-  parentChildren: FXPNode[];
-  index: number;
-  container?: FXPNode;
-}
-
-/**
  * Detach matched runs for a tracked edit, run by run, in whichever parent
- * each one lives.
+ * each one lives, and put `newRuns` in their place.
  *
- * - A run inside an unaccepted `w:ins` is removed outright: it was never
- *   part of the accepted document, so there is nothing to mark deleted. A
- *   container left empty is removed too.
+ * - A run inside our own unaccepted `w:ins` is removed outright: it was never
+ *   part of the accepted document, so there is nothing to mark deleted.
  * - Any other run is replaced by a `w:del` holding a copy of it; consecutive
- *   runs in the same parent share one `w:del`.
+ *   runs in the same parent share one `w:del`. In another author's unaccepted
+ *   `w:ins` that `w:del` is nested, as Word writes it: their proposal stays in
+ *   the document as theirs, and rejecting our change gives it back.
  *
  * A match may span both kinds — text that starts inside another author's
  * insertion and continues in plain text — which is why the parent of the
@@ -356,35 +336,23 @@ function detachMatchedRuns(
   paragraphNode: FXPNode,
   matchedRuns: FXPNode[],
   revCtx: RevisionContext,
-): DetachPlacement {
-  let placement: DetachPlacement | undefined;
+  newRuns: FXPNode[] = [],
+): void {
   const groups: { parent: FXPNode[]; index: number; runs: FXPNode[] }[] = [];
+  const ownInsertions = new Set<FXPNode>();
+  let first: { parent: FXPNode[]; index: number; ownInsertion: FXPNode | undefined } | undefined;
 
   for (const run of matchedRuns) {
     const parent = findRunParentChildren(paragraphNode, run);
     if (!parent) throw new Error("Matched run not found in paragraph");
     const container = findRunContainer(paragraphNode, run);
-    const insideIns = container != null && getTagName(container) === "w:ins";
+    const ownInsertion = container && isInsertionBy(container, revCtx.author) ? container : undefined;
     const index = parent.indexOf(run);
     parent.splice(index, 1);
+    first ??= { parent, index, ownInsertion };
 
-    if (insideIns) {
-      let containerKept = true;
-      let containerParent: FXPNode[] | undefined;
-      let containerIndex = -1;
-      if (parent.length === 0) {
-        containerParent = findRunParentChildren(paragraphNode, container);
-        if (containerParent) {
-          containerIndex = containerParent.indexOf(container);
-          containerParent.splice(containerIndex, 1);
-          containerKept = false;
-        }
-      }
-      if (!placement) {
-        placement = containerKept
-          ? { parentChildren: parent, index, container }
-          : { parentChildren: containerParent!, index: containerIndex };
-      }
+    if (ownInsertion) {
+      ownInsertions.add(ownInsertion);
       continue;
     }
 
@@ -398,6 +366,7 @@ function detachMatchedRuns(
 
   // Insert the w:del elements last group first, so earlier indices in the
   // same parent stay valid.
+  const deletions: FXPNode[] = [];
   for (let g = groups.length - 1; g >= 0; g--) {
     const group = groups[g]!;
     const deletedRuns = group.runs.map((run) => {
@@ -405,63 +374,96 @@ function detachMatchedRuns(
       convertRunToDeleted(cloned);
       return cloned;
     });
-    group.parent.splice(group.index, 0, createDelElement(revCtx, deletedRuns));
+    const deletion = createDelElement(revCtx, deletedRuns);
+    deletions.unshift(deletion);
+    group.parent.splice(group.index, 0, deletion);
   }
 
-  if (!placement) {
-    // The match began in plain text: the replacement follows its w:del.
-    const first = groups[0]!;
-    placement = { parentChildren: first.parent, index: first.index + 1 };
+  // A match that began in our own insertion: the replacement joins it there
+  if (first?.ownInsertion) first.parent.splice(first.index, 0, ...newRuns);
+
+  for (const insertion of ownInsertions) {
+    if (getChildren(insertion).length > 0) continue;
+    const parent = findRunParentChildren(paragraphNode, insertion);
+    parent?.splice(parent.indexOf(insertion), 1);
   }
-  return placement;
+
+  if (first && !first.ownInsertion && newRuns.length > 0) {
+    insertAfterDeletions(paragraphNode, deletions, newRuns, revCtx);
+  }
 }
 
 /**
- * Put `newRuns` at `index` among the children of an existing `w:ins`.
- *
- * - Same author: the runs join that insertion in place.
- * - Another author: the insertion is split around `index`; the new runs go
- *   between the halves in their own `w:ins`, so attribution and order are
- *   both kept. An empty half is dropped (and the whole container, if it
- *   ends up empty).
+ * Put `newRuns` after the last of `deletions` (in document order) that the
+ * first one reaches through deleted text alone, so a match that ran through
+ * several of another author's insertions reads as one struck-out passage and
+ * then the new words. Anything else in between (a note reference, a bookmark,
+ * the edge of a comment) keeps its place after the new words.
  */
-function insertIntoInsertion(
+function insertAfterDeletions(
   paragraphNode: FXPNode,
-  container: FXPNode,
-  index: number,
+  deletions: FXPNode[],
   newRuns: FXPNode[],
   revCtx: RevisionContext,
 ): void {
-  const containerChildren = getChildren(container);
-  const containerParent = findRunParentChildren(paragraphNode, container);
-  if (!containerParent) {
-    throw new Error("Insertion container not found in paragraph");
-  }
-  const containerIdx = containerParent.indexOf(container);
+  const readThroughInsertions = (nodes: FXPNode[]): FXPNode[] =>
+    nodes.flatMap((n) => (getTagName(n) === "w:ins" ? readThroughInsertions(getChildren(n)) : [n]));
+  const content = readThroughInsertions(getChildren(paragraphNode));
 
-  if (newRuns.length === 0) {
-    if (containerChildren.length === 0) containerParent.splice(containerIdx, 1);
+  let last = deletions[0]!;
+  const first = content.indexOf(last);
+  for (let i = first + 1; first !== -1 && content[i] && getTagName(content[i]!) === "w:del"; i++) {
+    if (deletions.includes(content[i]!)) last = content[i]!;
+  }
+
+  const siblings = findRunParentChildren(paragraphNode, last)!;
+  insertTracked(paragraphNode, findRunContainer(paragraphNode, last), siblings, siblings.indexOf(last) + 1, newRuns, revCtx);
+}
+
+function isInsertionBy(node: FXPNode, author: string): boolean {
+  return getTagName(node) === "w:ins" && getAttr(node, "w:author") === author;
+}
+
+/**
+ * Put `runs` at `index` among `siblings`, the children of `container` (or of
+ * the paragraph, when there is none), as an insertion by the batch's author.
+ *
+ * - In our own insertion the runs join it.
+ * - In another author's insertion they go beside it, in a `w:ins` of their
+ *   own: between two halves of it when `index` is in the middle. Nested
+ *   inside, the words would show under the other author's name.
+ */
+function insertTracked(
+  paragraphNode: FXPNode,
+  container: FXPNode | undefined,
+  siblings: FXPNode[],
+  index: number,
+  runs: FXPNode[],
+  revCtx: RevisionContext,
+): void {
+  if (container && isInsertionBy(container, revCtx.author)) {
+    siblings.splice(index, 0, ...runs);
+    return;
+  }
+  if (!container || getTagName(container) !== "w:ins") {
+    siblings.splice(index, 0, createInsElement(revCtx, runs));
     return;
   }
 
-  if (getAttr(container, "w:author") === revCtx.author) {
-    containerChildren.splice(index, 0, ...newRuns);
+  const outer = findRunParentChildren(paragraphNode, container)!;
+  const at = outer.indexOf(container);
+  if (index === 0) {
+    outer.splice(at, 0, createInsElement(revCtx, runs));
     return;
   }
-
-  const tail = containerChildren.splice(index);
-  const replacement: FXPNode[] = [];
-  if (containerChildren.length > 0) replacement.push(container);
-  replacement.push(createInsElement(revCtx, newRuns));
+  const added = [createInsElement(revCtx, runs)];
+  const tail = siblings.splice(index);
   if (tail.length > 0) {
-    const second = createElement("w:ins", tail, {
-      "w:id": nextRevisionId(revCtx),
-      "w:author": getAttr(container, "w:author") ?? "",
-      "w:date": getAttr(container, "w:date") ?? "",
-    });
-    replacement.push(second);
+    const rest = { ...container, "w:ins": tail, ":@": { ...(container[":@"] as object) } } as FXPNode;
+    setAttr(rest, "w:id", nextRevisionId(revCtx));
+    added.push(rest);
   }
-  containerParent.splice(containerIdx, 1, ...replacement);
+  outer.splice(at + 1, 0, ...added);
 }
 
 // =============================================================================
@@ -695,7 +697,8 @@ function executeInsertTextDirect(
  * 1. Find the target run containing the insertion offset
  * 2. Split the run at the insertion point if needed
  * 3. Create a new w:r wrapped in w:ins
- * 4. Insert between the split halves (or at boundary)
+ * 4. Insert between the split halves (or at boundary), beside another
+ *    author's insertion rather than in it
  */
 function executeInsertTextRevision(
   paragraph: NormalizedParagraph,
@@ -728,7 +731,6 @@ function executeInsertTextRevision(
     const plainText = stripFormattingMarkers(patch.text, markers);
     insRuns = [createRevisionRun(plainText, rPrNode)];
   }
-  const insElement = createInsElement(revCtx, insRuns);
 
   // Find the parent children array containing the target run
   const parentChildren = findRunParentChildren(paragraph.xmlRef, targetRun.xmlRef);
@@ -737,6 +739,7 @@ function executeInsertTextRevision(
   }
 
   const runIndex = parentChildren.indexOf(targetRun.xmlRef);
+  const container = findRunContainer(paragraph.xmlRef, targetRun.xmlRef);
 
   // Determine if we need to split the run
   const atStart = localInsertOffset === 0;
@@ -745,24 +748,18 @@ function executeInsertTextRevision(
   // At the start of a field result, the text goes before the field, as Word puts it
   const fieldBegin = atStart ? fieldBeginBefore(parentChildren, targetRun.xmlRef) : undefined;
 
+  let index: number;
   if (fieldBegin !== undefined) {
-    parentChildren.splice(fieldBegin, 0, insElement);
+    index = fieldBegin;
   } else if (atStart) {
-    // Insert before the target run (no splitting needed)
-    parentChildren.splice(runIndex, 0, insElement);
+    index = runIndex;
   } else if (atEnd) {
-    // Insert after the target run (no splitting needed)
-    parentChildren.splice(runIndex + 1, 0, insElement);
+    index = runIndex + 1;
   } else {
     // Split the run at the insertion point; zero-width children keep their side
-    const split = splitRunAtOffset(
-      paragraph.xmlRef,
-      targetRun.xmlRef,
-      localInsertOffset,
-      point.side,
-    );
-    split.parentChildren.splice(split.index, 0, insElement);
+    index = splitRunAtOffset(paragraph.xmlRef, targetRun.xmlRef, localInsertOffset, point.side).index;
   }
+  insertTracked(paragraph.xmlRef, container, parentChildren, index, insRuns, revCtx);
 }
 
 // =============================================================================
@@ -846,7 +843,7 @@ function executeDeleteTextRevision(
     );
   }
 
-  // Mark each matched run deleted in its own parent; runs that were an
+  // Mark each matched run deleted in its own parent; runs that were our own
   // unaccepted insertion are simply removed. A note reference inside the
   // match stays, as it does when the same text is deleted untracked.
   matchedRuns = splitAtNoteReferences(paragraph.xmlRef, matchedRuns);
