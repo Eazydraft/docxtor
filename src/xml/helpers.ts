@@ -146,8 +146,11 @@ export function contentChildren(node: FXPNode): ContentChild[] {
 // Attribute access
 // =============================================================================
 
+// Values are plain text on this side and escaped in the XML, so an author
+// called "A & B" is written as `A &amp; B` and reads back as "A & B".
+
 /**
- * Get an attribute value from a node.
+ * Get an attribute value from a node, unescaped.
  * Attribute names should NOT include the "@_" prefix — it's added automatically.
  */
 export function getAttr(
@@ -155,12 +158,12 @@ export function getAttr(
   attrName: string,
 ): string | undefined {
   const attrs = node[":@"] as Record<string, string> | undefined;
-  if (!attrs) return undefined;
-  return attrs[`@_${attrName}`];
+  const value = attrs?.[`@_${attrName}`];
+  return value === undefined ? undefined : unescapeXmlText(String(value));
 }
 
 /**
- * Set an attribute value on a node.
+ * Set an attribute value on a node. Escapes XML special characters automatically.
  */
 export function setAttr(
   node: FXPNode,
@@ -170,7 +173,7 @@ export function setAttr(
   if (!node[":@"]) {
     node[":@"] = {};
   }
-  (node[":@"] as Record<string, string>)[`@_${attrName}`] = value;
+  (node[":@"] as Record<string, string>)[`@_${attrName}`] = escapeXmlAttr(value);
 }
 
 /**
@@ -184,7 +187,7 @@ export function removeAttr(node: FXPNode, attrName: string): void {
 }
 
 /**
- * Get all attributes as a plain object (without the "@_" prefix).
+ * Get all attributes as a plain object, unescaped (without the "@_" prefix).
  */
 export function getAttrs(
   node: FXPNode,
@@ -194,7 +197,7 @@ export function getAttrs(
   const result: Record<string, string> = {};
   for (const [key, value] of Object.entries(attrs)) {
     if (key.startsWith("@_")) {
-      result[key.slice(2)] = value;
+      result[key.slice(2)] = unescapeXmlText(String(value));
     }
   }
   return result;
@@ -219,6 +222,16 @@ export function escapeXmlText(text: string): string {
 }
 
 /**
+ * {@link escapeXmlText} for an attribute value, which is written between double quotes.
+ * Patches arrive as untyped JSON, so a value can be a number or a boolean: it is written as text.
+ */
+function escapeXmlAttr(value: unknown): string {
+  return escapeXmlText(String(value)).replace(/"/g, "&quot;");
+}
+
+const XML_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+
+/**
  * Unescape XML entities in text content for display/comparison.
  *
  * Since processEntities: false keeps entities as-is during parse,
@@ -226,12 +239,8 @@ export function escapeXmlText(text: string): string {
  * the paragraph text reads naturally (e.g., "A & B" not "A &amp; B").
  */
 export function unescapeXmlText(text: string): string {
-  return text
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'");
+  // In one pass, so the text "&lt;" (written `&amp;lt;`) does not become "<"
+  return text.replace(/&(amp|lt|gt|quot|apos);/g, (_, name: string) => XML_ENTITIES[name]!);
 }
 
 /**
@@ -526,7 +535,7 @@ export function insertChildAt(
 }
 
 /**
- * Create a new FXP element node.
+ * Create a new FXP element node. Escapes XML special characters in the attribute values.
  */
 export function createElement(
   tagName: string,
@@ -534,13 +543,7 @@ export function createElement(
   attrs?: Record<string, string>,
 ): FXPNode {
   const node: FXPNode = { [tagName]: children };
-  if (attrs && Object.keys(attrs).length > 0) {
-    const fxpAttrs: Record<string, string> = {};
-    for (const [key, value] of Object.entries(attrs)) {
-      fxpAttrs[`@_${key}`] = value;
-    }
-    node[":@"] = fxpAttrs;
-  }
+  for (const [name, value] of Object.entries(attrs ?? {})) setAttr(node, name, value);
   return node;
 }
 

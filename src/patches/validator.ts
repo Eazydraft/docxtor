@@ -234,6 +234,12 @@ function validateStructure(
       } else if (typeof (patch as { find?: unknown }).find !== "string") {
         return { valid: false, error: `${patch.type} needs find (text already in the paragraph)` };
       }
+      if (
+        (patch.type === "replace_text" || patch.type === "replace_cell_text") &&
+        typeof (patch as { replace?: unknown }).replace !== "string"
+      ) {
+        return { valid: false, error: `${patch.type} needs replace (the new text; "" deletes the words)` };
+      }
       if ("find" in patch && patch.find.length === 0) {
         return { valid: false, error: "Empty find string" };
       }
@@ -645,9 +651,12 @@ function validateContainerTarget(
  * told what it found, since the id did come from the view.
  */
 function paragraphNotFound(target: string, doc: NormalizedDocument): string {
-  const m = /^(.+)\.r(\d+)\.c(\d+)\.p0$/.exec(target);
+  const m = /^(.+)\.r(\d+)\.c(\d+)(\.p0)?$/.exec(target);
   const row = m ? findTableById(m[1]!, doc)?.rows.find((r) => r.index === Number(m[2])) : undefined;
   const cell = row?.cells.find((c) => c.colIndex === Number(m![3]));
+  if (cell && !m![4] && cell.paragraphs.length > 0) {
+    return `Paragraph "${target}" not found: that is a table cell; give a paragraph in it: ${cell.paragraphs.map((p) => p.id).join(", ")}`;
+  }
   if (cell && cell.paragraphs.length === 0) {
     return (
       `Paragraph "${target}" not found: the cell ${m![1]}.r${m![2]}.c${m![3]} holds no paragraph, so it has no text to edit ` +

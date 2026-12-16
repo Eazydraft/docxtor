@@ -25,13 +25,11 @@ import {
   getChildren,
   getTagName,
   setAttr,
-  cloneNode,
-  sdtContentChildren,
 } from "../xml/helpers.js";
 import { markRunsDeleted } from "./paragraph-ops.js";
 import { buildFieldRuns } from "./field-codes.js";
 import { findParagraphById, findElementById } from "./validator.js";
-import { createInsElement, createPPrChange, convertRunToDeleted, createDelElement, type RevisionContext } from "./revision.js";
+import { createInsElement, createPPrChange, type RevisionContext } from "./revision.js";
 import {
   getBodyChildren,
   insertIntoBody,
@@ -212,30 +210,7 @@ export function executeRemoveListItem(
       const pPrChildren = getChildren(oldPPr);
       pPrChildren.push(pPrChange);
     }
-    // Wrap runs in w:del — handle both direct w:r and w:r nested inside w:ins
-    for (let i = children.length - 1; i >= 0; i--) {
-      const child = children[i]!;
-      const tag = getTagName(child);
-      if (tag === "w:r") {
-        // Clone the run and convert w:t → w:delText for valid OOXML
-        const cloned = cloneNode(child);
-        convertRunToDeleted(cloned);
-        const delElement = createDelElement(revCtx, [cloned]);
-        children[i] = delElement;
-      } else if (tag === "w:ins") {
-        // Inserted but not accepted text: removing the w:ins entirely is the
-        // correct OOXML semantics (the content was never part of the accepted
-        // document, so wrapping it in w:del would corrupt the file).
-        children.splice(i, 1);
-      } else if (tag === "w:sdt") {
-        // Text in an inline content control is part of the item: mark it
-        // deleted inside the control, which stays in place.
-        markRunsDeleted(sdtContentChildren(child), revCtx);
-      } else if (tag === "w:hyperlink" || tag === "w:smartTag" || tag === "w:fldSimple") {
-        // Likewise the text of a hyperlink, and of any control inside it
-        markRunsDeleted(getChildren(child), revCtx);
-      }
-    }
+    markRunsDeleted(children, revCtx);
     reNormalize(doc, targetPara);
     return;
   }

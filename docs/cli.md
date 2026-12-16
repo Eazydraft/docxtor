@@ -6,7 +6,7 @@
 docxtor <command> [options]
 ```
 
-`docxtor help` prints a summary. Errors go to stderr with exit code 1.
+`docxtor help`, or `--help` after any command, prints a summary. Errors go to stderr with exit code 1.
 
 ## Reading
 
@@ -36,6 +36,8 @@ Lists every tracked change in document order:
 ```
 
 A deletion followed by an insertion is one replacement with both ids, even when a space separates them. An inserted or deleted whole paragraph is one change, with its paragraph mark's id included. Formatting and paragraph-property changes are listed too, along with any remaining marked elements, such as table rows, under `[-]`. A change inside a footnote or endnote is listed under the note's paragraph, `[fn1.p0]`. `--json` gives the same list as JSON.
+
+Each entry is one author's change. Where one author edited what another had inserted, both are listed, each with its own ids, so `accept --ids` and `reject --ids` settle one without the other.
 
 ### `comments FILE`
 
@@ -93,6 +95,7 @@ Accept or reject tracked changes: all of them by default, or only the ones selec
 
 | Option | |
 |---|---|
+| `--all` | every change: the default, for a call that says so |
 | `--ids 14,15` | only revisions with these ids, from `revisions`; pass every id of a change |
 | `--by AUTHOR` | only revisions by this author (repeatable) |
 | `--others reject` / `--others accept` | resolve every other change the opposite way (default: leave them tracked) |

@@ -122,7 +122,7 @@ describe("zero-width children survive text edits", () => {
 describe("a match that spans another author's insertion and plain text", () => {
   const xml = `<w:p><w:r><w:t xml:space="preserve">Pay within </w:t></w:r><w:ins w:id="1" w:author="Bob" w:date="2026-01-01T00:00:00Z"><w:r><w:t>thirty</w:t></w:r></w:ins><w:r><w:t xml:space="preserve"> (30) days.</w:t></w:r></w:p>`;
 
-  it("tracked replace: the plain part is deleted, the inserted part removed", async () => {
+  it("tracked replace: both parts are struck out, the inserted one still under its author", async () => {
     const doc = await load(xml);
     const r = doc.applyPatches(
       [{ type: "replace_text", target: "p0", find: "thirty (30)", replace: "sixty (60)" }],
@@ -132,8 +132,9 @@ describe("a match that spans another author's insertion and plain text", () => {
     expect(doc.getParagraphs()[0]!.text).toBe("Pay within sixty (60) days.");
     const out = body(doc.toString());
     expect(out).toContain(`<w:delText xml:space="preserve"> (30)</w:delText>`);
-    expect(out).not.toContain(`w:author="Bob"`); // Bob's insertion held only the matched text
-    expect(out).toMatch(/<w:ins [^>]*w:author="Me"[^>]*><w:r><w:t>sixty \(60\)<\/w:t><\/w:r><\/w:ins><w:del /);
+    expect(out).toMatch(/w:author="Bob"[^>]*><w:del [^>]*w:author="Me"[^>]*><w:r><w:delText>thirty<\/w:delText><\/w:r><\/w:del><\/w:ins>/);
+    // Our words come after the whole struck-out passage
+    expect(out).toMatch(/ \(30\)<\/w:delText><\/w:r><\/w:del><w:ins [^>]*w:author="Me"[^>]*><w:r><w:t>sixty \(60\)<\/w:t><\/w:r><\/w:ins>/);
 
     const accepted = await Docxtor.load(await doc.toBuffer());
     accepted.acceptAllRevisions();
@@ -154,13 +155,13 @@ describe("a match that spans another author's insertion and plain text", () => {
     );
     expect(doc.getParagraphs()[0]!.text).toBe("Pay within net sixty (60) days.");
     const out = body(doc.toString());
-    expect(out).toMatch(/<w:ins [^>]*w:author="Bob"[^>]*><w:r><w:t xml:space="preserve">net <\/w:t><\/w:r><\/w:ins><w:ins [^>]*w:author="Me"/);
+    expect(out).toMatch(/<w:ins [^>]*w:author="Bob"[^>]*><w:r><w:t xml:space="preserve">net <\/w:t><\/w:r><w:del [^>]*w:author="Me"[^>]*><w:r><w:delText>thirty<\/w:delText><\/w:r><\/w:del><\/w:ins>/);
     const rejected = await Docxtor.load(await doc.toBuffer());
     rejected.rejectAllRevisions();
     expect(rejected.getParagraphs()[0]!.text).toBe("Pay within  (30) days.");
   });
 
-  it("tracked delete: the plain part is deleted, the inserted part removed", async () => {
+  it("tracked delete: both parts are struck out", async () => {
     const doc = await load(xml);
     doc.applyPatches(
       [{ type: "delete_text", target: "p0", find: "thirty (30)" }],
@@ -169,7 +170,7 @@ describe("a match that spans another author's insertion and plain text", () => {
     expect(doc.getParagraphs()[0]!.text).toBe("Pay within  days.");
     const out = body(doc.toString());
     expect(out).toContain(`<w:delText xml:space="preserve"> (30)</w:delText>`);
-    expect(out).not.toContain(`<w:t>thirty</w:t>`);
+    expect(out).toContain(`<w:delText>thirty</w:delText>`);
   });
 
   it("tracked replace of a match that starts in plain text and ends in an insertion", async () => {
@@ -183,7 +184,7 @@ describe("a match that spans another author's insertion and plain text", () => {
     expect(r[0]!.success).toBe(true);
     expect(doc.getParagraphs()[0]!.text).toBe("Pay in 30 days.");
     const out = body(doc.toString());
-    expect(out).toMatch(/<w:del [^>]*><w:r><w:delText xml:space="preserve">within <\/w:delText><\/w:r><\/w:del><w:ins [^>]*w:author="Me"[^>]*><w:r><w:t>in 30 days<\/w:t><\/w:r><\/w:ins><w:ins [^>]*w:author="Bob"[^>]*><w:r><w:t>\.<\/w:t><\/w:r><\/w:ins>/);
+    expect(out).toMatch(/<w:del [^>]*><w:r><w:delText xml:space="preserve">within <\/w:delText><\/w:r><\/w:del><w:ins [^>]*w:author="Bob"[^>]*><w:del [^>]*w:author="Me"[^>]*><w:r><w:delText>days<\/w:delText><\/w:r><\/w:del><\/w:ins><w:ins [^>]*w:author="Me"[^>]*><w:r><w:t>in 30 days<\/w:t><\/w:r><\/w:ins><w:ins [^>]*w:author="Bob"[^>]*><w:r><w:t>\.<\/w:t><\/w:r><\/w:ins>/);
     const accepted = await Docxtor.load(await doc.toBuffer());
     accepted.acceptAllRevisions();
     expect(accepted.getParagraphs()[0]!.text).toBe("Pay in 30 days.");

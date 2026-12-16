@@ -1062,8 +1062,14 @@ function annotateTextWithRevisions(
   text: string,
   revisions: RevisionMark[],
 ): string {
-  // Sort by startOffset descending so we can splice from right-to-left
-  const sorted = [...revisions].sort((a, b) => b.startOffset - a.startOffset);
+  // Sort by startOffset descending so we can splice from right-to-left. At one
+  // offset, wrap the insertion first, then put the deletions in front of it,
+  // last one first, so that they read in document order.
+  const order = new Map(revisions.map((rev, i) => [rev, i]));
+  const sorted = [...revisions].sort((a, b) =>
+    b.startOffset - a.startOffset ||
+    Number(a.type === "delete") - Number(b.type === "delete") ||
+    order.get(b)! - order.get(a)!);
 
   let result = text;
   for (const rev of sorted) {

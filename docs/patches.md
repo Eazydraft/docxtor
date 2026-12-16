@@ -612,7 +612,7 @@ Remove a list item paragraph entirely (or mark it as deleted with revision track
 }
 ```
 
-With revision tracking, the paragraph's runs are wrapped in `w:del` (using proper `w:delText`) and the paragraph properties get a `w:pPrChange` record. Runs that were inside `w:ins` (unaccepted insertions) are simply removed — not re-wrapped in `w:del`.
+With revision tracking, the paragraph's runs are wrapped in `w:del` (using proper `w:delText`) and the paragraph properties get a `w:pPrChange` record. Text in the batch author's own unaccepted insertion is removed outright; another author's insertion stays, with the `w:del` nested inside it, as for `delete_paragraph`.
 
 ## `convert_to_list`
 
