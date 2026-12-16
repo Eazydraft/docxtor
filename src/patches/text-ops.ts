@@ -394,10 +394,11 @@ function detachMatchedRuns(
 }
 
 /**
- * Put `newRuns` after the first of `deletions` (in document order) and after
- * those that directly follow it, so a match that ran through several of
- * another author's insertions reads as one struck-out passage and then the
- * new words.
+ * Put `newRuns` after the last of `deletions` (in document order) that the
+ * first one reaches through deleted text alone, so a match that ran through
+ * several of another author's insertions reads as one struck-out passage and
+ * then the new words. Anything else in between (a note reference, a bookmark,
+ * the edge of a comment) keeps its place after the new words.
  */
 function insertAfterDeletions(
   paragraphNode: FXPNode,
@@ -405,28 +406,18 @@ function insertAfterDeletions(
   newRuns: FXPNode[],
   revCtx: RevisionContext,
 ): void {
-  let siblings = findRunParentChildren(paragraphNode, deletions[0]!)!;
-  let container = findRunContainer(paragraphNode, deletions[0]!);
-  let at = siblings.indexOf(deletions[0]!) + 1;
+  const readThroughInsertions = (nodes: FXPNode[]): FXPNode[] =>
+    nodes.flatMap((n) => (getTagName(n) === "w:ins" ? readThroughInsertions(getChildren(n)) : [n]));
+  const content = readThroughInsertions(getChildren(paragraphNode));
 
-  for (;;) {
-    const next = siblings[at];
-    if (next && deletions.includes(next)) {
-      at++;
-    } else if (next && getTagName(next) === "w:ins" && deletions.includes(getChildren(next)[0]!)) {
-      container = next;
-      siblings = getChildren(next);
-      at = 1;
-    } else if (!next && container && getTagName(container) === "w:ins") {
-      const outer = findRunParentChildren(paragraphNode, container)!;
-      at = outer.indexOf(container) + 1;
-      siblings = outer;
-      container = findRunContainer(paragraphNode, container);
-    } else {
-      break;
-    }
+  let last = deletions[0]!;
+  const first = content.indexOf(last);
+  for (let i = first + 1; first !== -1 && content[i] && getTagName(content[i]!) === "w:del"; i++) {
+    if (deletions.includes(content[i]!)) last = content[i]!;
   }
-  insertTracked(paragraphNode, container, siblings, at, newRuns, revCtx);
+
+  const siblings = findRunParentChildren(paragraphNode, last)!;
+  insertTracked(paragraphNode, findRunContainer(paragraphNode, last), siblings, siblings.indexOf(last) + 1, newRuns, revCtx);
 }
 
 function isInsertionBy(node: FXPNode, author: string): boolean {

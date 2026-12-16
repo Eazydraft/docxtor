@@ -88,6 +88,17 @@ describe("a tracked edit of another author's insertion", () => {
     expect(shape(doc)).toBe("use {+Them:{-Us:reasonable -}{-Us:commercial -}+}{-Us:efforts-}{+Us:best endeavours+} to comply");
   });
 
+  it("replace: text they had already struck out in between does not cut the passage in two", async () => {
+    const inside = `<w:ins w:id="4" w:author="Them" w:date="2026-12-01T00:00:00Z">${del(3, "old ")}${run("car")}</w:ins>`;
+    const nested = await edit(ins(2, "Them", "red ") + inside + run(" end"), replace("red car", "bus"));
+    expect(shape(nested)).toBe("{+Them:{-Us:red -}{-Them:old -}{-Us:car-}+}{+Us:bus+} end");
+    const beside = await edit(ins(2, "Them", "red ") + del(3, "old ") + ins(4, "Them", "car") + run(" end"), replace("red car", "bus"));
+    expect(shape(beside)).toBe("{+Them:{-Us:red -}+}{-Them:old -}{+Them:{-Us:car-}+}{+Us:bus+} end");
+    // Their deletion after the passage is not part of it
+    const after = await edit(ins(2, "Them", "red car") + del(3, " old") + run(" end"), replace("red car", "bus"));
+    expect(shape(after)).toBe("{+Them:{-Us:red car-}+}{+Us:bus+}{-Them: old-} end");
+  });
+
   it("insert_text at the start, inside and at the end is ours, beside their insertion and not in it", async () => {
     const text = ins(2, "Them", "may disclose to participants.");
     const at = (patch: object): Promise<Docxtor> => edit(text, { type: "insert_text", target: "p0", ...patch } as Patch);
@@ -116,6 +127,13 @@ describe("a tracked edit of our own insertion", () => {
     const [r] = doc.applyPatches([replace("INR 500", "INR 750")], US);
     expect(r!.error).toBeUndefined();
     expect(shape(doc)).toBe("Fee: {+Us:INR 750+}.");
+  });
+
+  it("keeps the new words when the match starts in plain text and takes in the whole insertion", async () => {
+    const doc = await Docxtor.load(await createBodyDocx(`<w:p>${run("Fee: INR ")}${ins(2, "Us", "500", " only")}${run(".")}</w:p>`));
+    doc.applyPatches([replace("INR 500 only", "USD 10")], US);
+    expect(shape(doc)).toBe("Fee: {-Us:INR -}{+Us:USD 10+}.");
+    expect(doc.getParagraphs()[0]!.text).toBe("Fee: USD 10.");
   });
 
   it("leaves no empty insertion behind a deletion, and joins inserted text to it", async () => {
